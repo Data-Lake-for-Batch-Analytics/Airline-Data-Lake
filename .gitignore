@@ -1,0 +1,17 @@
+# Environment and credential files
+.env
+*.local
+
+# Dependencies
+node_modules/
+__pycache__/
+venv/
+
+# Build artifacts
+dist/
+build/
+*.log
+
+# OS-specific files
+.DS_Store
+Thumbs.db
