@@ -1,0 +1,14 @@
+source_id: bts_ontime_reporting_carrier
+
+s3:
+  endpoint: http://localhost:3900
+  bucket: airline-lake
+  region: garage
+  access_key_env: LAKE_S3_ACCESS_KEY
+  secret_key_env: LAKE_S3_SECRET_KEY
+
+paths:
+  work_dir: work
+
+parsing:
+  block_mb: 16    #how much CSV is read at a time (chunk size)

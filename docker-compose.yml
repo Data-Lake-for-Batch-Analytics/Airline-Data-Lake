@@ -1,0 +1,11 @@
+services:
+  garage:
+    image: dxflrs/garage:v2.4.1   # Garage's quick-start docs show this tag; check Docker Hub for newer and pin it
+    container_name: garage
+    restart: unless-stopped
+    ports:
+      - "3900:3900"               # S3 API (the one your code talks to)
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - ./garage-data/meta:/var/lib/garage/meta
+      - ./garage-data/data:/var/lib/garage/data
