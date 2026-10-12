@@ -1,5 +1,7 @@
-def main():
-    print("test")
+"""Lets you run the package with:  python -m airline_lake <command>"""
 
-if __name__ == "__main__":
-    main()
+import sys
+
+from airline_lake.cli import main
+
+sys.exit(main())

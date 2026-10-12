@@ -1,18 +1,27 @@
-metadata_dir = "/var/lib/garage/meta"
-data_dir = "/var/lib/garage/data"
+# Garage configuration for LOCAL DEVELOPMENT (one machine, one copy of the data).
+# No secrets live in this file - they are passed in from `.env` by compose.yaml.
+
+# Where Garage keeps its files INSIDE the container. compose.yaml maps both
+# folders to Docker volumes so your data survives a restart.
+metadata_dir = "/var/lib/garage/meta"   # the index: buckets, keys, object list
+data_dir     = "/var/lib/garage/data"   # the actual file contents
+
+# sqlite is slower than the default (lmdb) but does not corrupt if your laptop
+# sleeps or Docker is killed mid-write.
 db_engine = "sqlite"
 
+# 1 = keep a single copy of everything
 replication_factor = 1
 
-rpc_bind_addr = "[::]:3901"
+# Port Garage nodes use to talk to each other.
+rpc_bind_addr   = "0.0.0.0:3901"
 rpc_public_addr = "127.0.0.1:3901"
-rpc_secret = "97981304dcb05034b3f6c98eb0f01d4db4ecdedf9e1ce45ca01044b6d1b0def3"
 
 [s3_api]
-s3_region = "garage"
-api_bind_addr = "[::]:3900"
-root_domain = ".s3.garage.localhost"
+# The S3 "region" name. Every client (boto3, DuckDB, aws cli) must use exactly
+# this value or Garage rejects the request.
+s3_region     = "garage"
+api_bind_addr = "0.0.0.0:3900"
 
 [admin]
-api_bind_addr = "[::]:3903"
-admin_token = "pHZqUBrZP4ua05IO0ipmuUdpgNG5k/76ny3EcrZrr90="
+api_bind_addr = "0.0.0.0:3903"

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airline-lake"
+version = "0.1.0"
+description = "SP-114 Airline Operations Data Lake - batch pipeline (Garage + Parquet + DuckDB)"
+requires-python = ">=3.11"
+dependencies = [
+    "boto3>=1.43,<2",         # talks to Garage (S3 API)
+    "duckdb>=1.5,<1.6",       # SQL engine for gold summaries and analyst queries
+    "pyarrow>=26,<27",        # reads CSV, writes Parquet
+    "PyYAML>=6,<7",           # reads config/project.yml
+    "python-dotenv>=1,<2",    # reads secrets from .env
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9,<10",
+    "ruff>=0.16",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+airline_lake = ["sql/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs Garage running (docker compose up -d)",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]

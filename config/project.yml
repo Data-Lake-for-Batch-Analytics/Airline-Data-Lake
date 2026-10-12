@@ -1,14 +1,25 @@
-source_id: bts_ontime_reporting_carrier
+# Project settings.
+# Relative paths are relative to the repository root
 
-s3:
-  endpoint: http://localhost:3900
-  bucket: airline-lake
-  region: garage
-  access_key_env: LAKE_S3_ACCESS_KEY
-  secret_key_env: LAKE_S3_SECRET_KEY
+source:
+  id: bts_ontime_reporting          
+  schema: config/schemas/flights_v1.yml
+  incoming_dir: data/incoming       # where you drop downloaded monthly CSVs
+  reference_dir: data/reference     # carrier + airport lookup files
 
-paths:
-  work_dir: work
+storage:
+  endpoint: http://localhost:3900   # Garage's S3 API
+  region: garage                    # must equal s3_region in garage/garage.toml
+  bucket: airline-lake              # must equal GARAGE_DEFAULT_BUCKET in compose.yaml
+  access_key_env: LAKE_S3_ACCESS_KEY_ID
+  secret_key_env: LAKE_S3_SECRET_ACCESS_KEY
 
-parsing:
-  block_mb: 16    #how much CSV is read at a time (chunk size)
+catalog:
+  path: var/catalog.sqlite          # the pipeline's logbook (runs, files, what is published)
+  lock_path: var/pipeline.lock      # stops two batches running at once
+
+runtime:
+  temp_dir: var/tmp
+  chunk_rows: 100000                # rows read per chunk while parsing
+  duckdb_memory_limit: 2GB
+  duckdb_threads: 2

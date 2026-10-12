@@ -1,20 +1,30 @@
-# Environment and credential files
+#Secrets: never commit
 .env
-*.local
+.env.*
+!.env.example
 
-# Dependencies
-node_modules/
+#Runtime data
+data/**
+!data/**/
+!data/**/.gitkeep
+var/**
+!var/.gitkeep
+results/
+
+#Python
+.venv/
 __pycache__/
-venv/
-work/
-garage-data/
-data/*.csv
-
-# Build artifacts
-dist/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
 build/
-*.log
+dist/
 
-# OS-specific files
+#OS
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
+*.duckdb
+*.duckdb.wal

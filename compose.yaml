@@ -1,0 +1,54 @@
+# Starts Garage, the S3-compatible storage server.
+#
+#   docker compose up -d        start in the background
+#   docker compose ps           is it running / healthy?
+#   docker compose logs garage  what is it saying?
+#   docker compose down         stop (data is kept)
+#   docker compose down -v      stop AND DELETE all stored data
+#
+# Secrets come from the `.env` file next to this one (see scripts/make-env.sh).
+
+name: airline-lake
+
+services:
+  garage:
+    # Pinned version
+    image: dxflrs/garage:v2.4.1
+    container_name: airline-lake-garage
+    restart: unless-stopped
+
+    # --single-node    : set Garage up as a one-machine cluster automatically
+    # --default-bucket : create the bucket + access key below on first start
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Missing. Run - bash scripts/make-env.sh}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Missing. Run - bash scripts/make-env.sh}
+      GARAGE_DEFAULT_ACCESS_KEY: ${LAKE_S3_ACCESS_KEY_ID:?Missing. Run - bash scripts/make-env.sh}
+      GARAGE_DEFAULT_SECRET_KEY: ${LAKE_S3_SECRET_ACCESS_KEY:?Missing. Run - bash scripts/make-env.sh}
+      # Must match `storage.bucket` in config/project.yml.
+      GARAGE_DEFAULT_BUCKET: airline-lake
+
+    ports:
+      # "127.0.0.1:" means only this computer can connect. That is what lets us
+      # run without HTTPS during development (SRS COM-02 local-only exception).
+      - "127.0.0.1:3900:3900"   # S3 API  - the pipeline and DuckDB talk to this
+      - "127.0.0.1:3903:3903"   # admin API - health checks
+
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+
+    healthcheck:
+      # The Garage image contains only the garage program (no shell, no curl),
+      # so the health check asks Garage itself.
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  garage-meta:
+  garage-data:

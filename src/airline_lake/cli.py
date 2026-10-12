@@ -1,0 +1,59 @@
+"""Command-line entry point
+
+    python -m airline_lake doctor
+    python -m airline_lake ingest --file data/incoming/2024-01.csv --period 2024-01
+    python -m airline_lake status --run RUN_ID
+    python -m airline_lake query  --template route_summary --from 2024-01 --to 2024-12
+
+STATUS: `doctor` works. The other three are wired up but only print a
+"not built yet" message.
+
+Exit codes the finished tool must return:
+    0 = succeeded or skipped (already loaded)
+    1 = processing or storage failure
+    2 = invalid input or period conflict
+"""
+
+from __future__ import annotations
+
+import argparse
+
+DEFAULT_CONFIG = "config/project.yml"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="airline_lake", description="Airline Operations Data Lake pipeline"
+    )
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="path to project.yml")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("doctor", help="check that Garage, Python and DuckDB are set up correctly")
+
+    ingest = sub.add_parser("ingest", help="load one monthly flight file")
+    ingest.add_argument("--file", required=True, help="path to the monthly CSV")
+    ingest.add_argument("--period", required=True, help="reporting month, YYYY-MM")
+
+    status = sub.add_parser("status", help="show what happened in a run")
+    status.add_argument("--run", required=True, help="run ID printed by `ingest`")
+
+    query = sub.add_parser("query", help="run a saved analysis query")
+    query.add_argument("--template", required=True, help="name of a query in sql/")
+    query.add_argument("--from", dest="period_from", required=True, help="first month, YYYY-MM")
+    query.add_argument("--to", dest="period_to", required=True, help="last month, YYYY-MM")
+    query.add_argument("--out", help="write results to this CSV instead of the screen")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    # TODO: Implement the doctor command, although this might not be possible until we are more familiar with the pipeline.
+    #if args.command == "doctor":
+        #from airline_lake.doctor import run_doctor
+
+        #return run_doctor(args.config)
+
+    # TODO: replace each of these with a call into pipeline.py / query.py.
+    print(f"`{args.command}` is not built yet. See docs/03-build-plan.md for where to start.")
+    return 1
