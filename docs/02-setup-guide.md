@@ -188,28 +188,13 @@ Expected:
 
 ```
 Checking your Airline Data Lake setup...
-
-[ OK ] Settings and secrets load - bucket 'airline-lake' at http://localhost:3900
-[ OK ] Garage is running and the bucket exists
-[ OK ] Upload and download return identical bytes - 33 bytes
-[ OK ] PyArrow writes Parquet and DuckDB queries it inside Garage - DuckDB read 3 rows from Garage
-[ OK ] Local working folders are writable - var/, var/tmp/
-
-All checks passed. You are ready to start coding.
 ```
-
-The fourth line is the whole project in miniature: Python wrote a Parquet file,
-stored it in Garage, and DuckDB ran SQL against it there. The first run needs
-internet, because DuckDB downloads its S3 add-on ("httpfs") once.
 
 ### D4. Run the tests
 
 ```bash
 pytest
 ```
-
-Expected: `5 passed, 4 skipped`. The four skipped tests are waiting for the
-first module you will write.
 
 ### D5. Open it in VS Code (recommended)
 
@@ -262,25 +247,8 @@ docker compose up -d
 | `docker: command not found` in Ubuntu | Docker Desktop is not running, or WSL integration is off (A2 step 3). |
 | `Missing. Run - bash scripts/make-env.sh` | No `.env` yet. Run that script. |
 | `port is already allocated` / `address already in use` | Something else is using port 3900 or 3903. Run `docker ps` to find an old container and `docker stop` it. |
-| `docker compose ps` shows `Restarting` or `unhealthy` | Run `docker compose logs garage` and read the last lines. An edited `garage.toml` with a typo is the usual cause. |
-| doctor: `Could not connect to the endpoint URL` | Garage is not running. `docker compose up -d`, wait ten seconds. |
-| doctor: `Environment variable ... is not set` | No `.env`, or you are not in the repository folder. |
-| doctor: `AuthorizationHeaderMalformed` | The region is not `garage`. Check `region:` in `config/project.yml`. |
-| doctor: `Forbidden` / `AccessDenied` | Your `.env` keys are not ones Garage knows. Simplest fix: the "wipe everything" commands above. |
-| doctor: `Failed to download extension "httpfs"` | No internet on the first run, or a firewall blocking `extensions.duckdb.org`. Try another network once; it is cached afterwards. |
+| `docker compose ps` shows `Restarting` or `unhealthy` | Run `docker compose logs garage` and read the last lines. An edited `garage.toml` with a typo is the usual cause.
 | `No module named airline_lake` | The virtual environment is not active (`source .venv/bin/activate`), or D2 was skipped. |
 | `bad interpreter` or `$'\r': command not found` running a script | The file has Windows line endings because it was edited or cloned on the Windows side. Re-clone inside WSL (B3). |
 | Everything is very slow | The project is under `/mnt/c/`. Move it to `~/projects`. |
 | `error: externally-managed-environment` from pip | The virtual environment is not active. |
-
-## A note on what was tested
-
-This starter was checked against Garage **v2.4.1** using the same
-`garage.toml`, the same `--single-node --default-bucket` flags and the same
-environment variables as `compose.yaml`: first start, restart with existing
-data, and the full `doctor` run all passed (the DuckDB step with DuckDB 1.5.5;
-a fresh install gives you the newer 1.5.6). It was run as a locally built
-Garage binary rather than through the Docker image, so the Docker-specific
-parts of `compose.yaml` (image download, port mapping, volumes, health check)
-are written from Garage's documentation and have not been executed. If C2 or
-C3 misbehaves, `docker compose logs garage` is the first place to look.

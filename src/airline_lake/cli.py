@@ -55,5 +55,5 @@ def main(argv: list[str] | None = None) -> int:
         #return run_doctor(args.config)
 
     # TODO: replace each of these with a call into pipeline.py / query.py.
-    print(f"`{args.command}` is not built yet. See docs/03-build-plan.md for where to start.")
+    print(f"`{args.command}` not built yet.")
     return 1
