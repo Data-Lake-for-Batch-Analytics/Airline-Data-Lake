@@ -1,11 +1,9 @@
-# 2. Setup guide (Windows + WSL)
+# Setup guide (Windows + WSL)
 
 Follow this top to bottom once. At the end, `python -m airline_lake doctor` *which we need to implement*
-prints five `[ OK ]` lines and you are ready to write code.
-
 
 **Where commands go.** Part A uses Windows PowerShell. Everything from Part B
-onward is typed into the **Ubuntu** terminal (that is WSL). Lines starting
+onward is typed into the **Ubuntu** terminal (WSL). Lines starting
 with `#` are comments - do not type them.
 
 ---
@@ -66,7 +64,7 @@ python3 --version
 The version must be **3.11 or newer** (Ubuntu 24.04 gives 3.12). If it is
 older, you are on an older Ubuntu - install 24.04 as in A1.
 
-### B2. Tell Git who you are and sign in to GitHub
+### B2. Git and GitHub
 
 ```bash
 git config --global user.name  "Your Name"
@@ -77,7 +75,7 @@ gh auth login
 For `gh auth login` choose: **GitHub.com -> HTTPS -> Yes -> Login with a web
 browser**. It shows a code and opens a page for you to paste it into.
 
-### B3. Clone the team's empty repository
+### B3. Clone the repository
 
 Keep projects in your Linux home folder, **not** under `/mnt/c/...`. Files on
 the Windows side are several times slower from WSL and cause permission
@@ -94,7 +92,7 @@ gh repo clone Data-Lake-for-Batch-Analytics/Airline-Data-Lake
 All commands from here are run from the repository folder
 (`cd ~/projects/YOUR-REPO`).
 
-### C1. Create your private secrets file
+### C1. Create private secrets file
 
 ```bash
 bash scripts/make-env.sh
@@ -198,7 +196,7 @@ pytest
 
 ### D5. Open it in VS Code (recommended)
 
-Install VS Code on Windows and add the **WSL** extension. Then, from the
+Open VS Code on Windows and add the **WSL** extension. Then, from the
 repository folder in Ubuntu:
 
 ```bash
