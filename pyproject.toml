@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "airline-lake"
 version = "0.1.0"
 description = "SP-114 Airline Operations Data Lake - batch pipeline (Garage + Parquet + DuckDB)"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.43,<2",         # talks to Garage (S3 API)
     "duckdb>=1.5,<1.6",       # SQL engine for gold summaries and analyst queries
