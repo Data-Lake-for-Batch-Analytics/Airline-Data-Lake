@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import hashlib
+import uuid
 
 
 def file_sha256(path: Path) -> str:
@@ -27,15 +28,18 @@ def file_sha256(path: Path) -> str:
 
 
 def make_batch_id(source_id: str, sha256: str) -> str:
-    """SHA-256 of f"{source_id}|{sha256}" """
-    raise NotImplementedError
+    """SHA-256 of f"{source_id}|{sha256}"."""
+    key = f"{source_id}|{sha256}"
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def new_run_id() -> str:
     """A random UUID as a string."""
-    raise NotImplementedError
+    return uuid.uuid4().hex
 
 
 def make_record_id(batch_id: str, ordinal: int) -> str:
     """batch_id plus the 1-based data-row number (the header is not counted)."""
-    raise NotImplementedError
+    if ordinal < 1:
+        raise ValueError(f"ordinal must be >= 1, got {ordinal}")
+    return f"{batch_id}:{ordinal}"
