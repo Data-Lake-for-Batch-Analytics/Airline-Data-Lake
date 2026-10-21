@@ -39,7 +39,6 @@ class PeriodConflictError(LakeError):
 
 class StorageError(LakeError):
     """Garage could not be reached, or an upload/download failed or did not verify."""
-
     code = "STORAGE"
 
 
