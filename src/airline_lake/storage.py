@@ -73,9 +73,14 @@ class ObjectStore:
         return ObjectInfo(key=key, size_bytes=response["ContentLength"])
             
 
-    def list(self, prefix: str) -> list[ObjectInfo]:
-        """Every object whose key starts with `prefix`."""
-        raise NotImplementedError
+    def list_objects(self, prefix: str = "") -> list[ObjectInfo]:
+        """Every object whose key starts with `prefix` (all keys by default)."""
+        results = []
+        paginator = self._s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            for obj in page.get("Contents", []):   # an empty page has no "Contents"
+                results.append(ObjectInfo(key=obj["Key"], size_bytes=obj["Size"]))
+        return results
 
     def uri(self, key: str) -> str:
         """s3://bucket/key - the form DuckDB reads."""

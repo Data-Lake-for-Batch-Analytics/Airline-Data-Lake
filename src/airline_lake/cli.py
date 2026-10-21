@@ -30,6 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("doctor", help="check that Garage, Python and DuckDB are set up correctly")
 
+    ls = sub.add_parser("ls", help = "list objects in Garage (all of them, or those under --prefix)")
+    ls.add_argument("--prefix", default = "", help = "only keys starting with this, e.g. bronze/")
+
     ingest = sub.add_parser("ingest", help="load one monthly flight file")
     ingest.add_argument("--file", required=True, help="path to the monthly CSV")
     ingest.add_argument("--period", required=True, help="reporting month, YYYY-MM")
@@ -51,9 +54,16 @@ def main(argv: list[str] | None = None) -> int:
     # TODO: Implement the doctor command, although this might not be possible until we are more familiar with the pipeline.
     #if args.command == "doctor":
         #from airline_lake.doctor import run_doctor
-
         #return run_doctor(args.config)
+    if args.command == "ls":
+        from airline_lake.storage import ObjectStore
+        from airline_lake.config import load_config
+
+        store = ObjectStore(config = load_config(args.config).storage)
+        for obj in store.list_objects(args.prefix):
+            print(f"{obj.size_bytes:>12,}  {obj.key}")
+        return 0
 
     # TODO: replace each of these with a call into pipeline.py / query.py.
     print(f"`{args.command}` not built yet.")
-    return 1
+    return 0
