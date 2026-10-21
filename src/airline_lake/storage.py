@@ -12,7 +12,9 @@ from pathlib import Path
 
 from airline_lake.config import StorageConfig
 from airline_lake.errors import StorageError
+from airline_lake.identity import file_sha256
 import boto3
+import hashlib
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -20,6 +22,7 @@ from botocore.exceptions import ClientError
 class ObjectInfo:
     key: str
     size_bytes: int
+    sha256: str | None = None
 
 def make_s3_client(storage: StorageConfig):
     """Build a boto3 client pointed at Garage instead of Amazon."""
@@ -48,13 +51,17 @@ class ObjectStore:
     def put_file(self, local_path: Path, key: str) -> ObjectInfo:
         """Upload a local file."""
         local_path = Path(local_path)
+        if not local_path.is_file():
+            raise StorageError(f"Cannot upload {local_path}: no such file")
+        if self.stat(key) is not None:
+            raise StorageError(f"Refusing to overwrite {key}: already exists in garage")
+        local_hash = file_sha256(local_path)
         self._s3.upload_file(str(local_path), self.bucket, key)
-        stored = self.stat(key)                      # what Garage says it has
-        expected = local_path.stat().st_size         # what we sent
-        if stored is None or stored.size_bytes != expected:
-            raise StorageError(f"Upload of {key} did not verify: sent {expected} bytes, "
-                            f"Garage has {stored.size_bytes if stored else 'nothing'}")
-        return stored
+        stored_hash = self._sha256(key)
+        if local_hash != stored_hash:
+            raise StorageError(f"Upload of {key} did not verify: local sha256: {local_hash}, "
+                            f"Garage has: {stored_hash}")
+        return ObjectInfo(key=key, size_bytes=local_path.stat().st_size, sha256=local_hash)
     
     def get_file(self, key: str, local_path: Path) -> None:
         """Download an object to a local file."""
@@ -84,4 +91,16 @@ class ObjectStore:
 
     def uri(self, key: str) -> str:
         """s3://bucket/key - the form DuckDB reads."""
-        return f"s3://{self.bucket}/{key}"    
+        return f"s3://{self.bucket}/{key}"
+    
+    def sha256(self, key: str) -> str:
+        """SHA-256 of an object's bytes as stored in Garage, read in 1 MB chunks."""
+        digest = hashlib.sha256()
+        try:
+            body = self._s3.get_object(Bucket=self.bucket, Key=key)["Body"]
+        except ClientError as error:
+            code = error.response["Error"]["Code"]
+            raise StorageError(f"Could not read {key} to hash it: {code}") from None
+        for chunk in body.iter_chunks(1024 * 1024):
+            digest.update(chunk)
+        return digest.hexdigest()
