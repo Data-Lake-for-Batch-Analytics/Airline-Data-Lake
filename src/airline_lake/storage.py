@@ -57,7 +57,7 @@ class ObjectStore:
             raise StorageError(f"Refusing to overwrite {key}: already exists in garage")
         local_hash = file_sha256(local_path)
         self._s3.upload_file(str(local_path), self.bucket, key)
-        stored_hash = self._sha256(key)
+        stored_hash = self.sha256(key)
         if local_hash != stored_hash:
             raise StorageError(f"Upload of {key} did not verify: local sha256: {local_hash}, "
                             f"Garage has: {stored_hash}")
