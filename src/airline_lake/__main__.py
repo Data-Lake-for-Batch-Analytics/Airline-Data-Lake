@@ -3,5 +3,4 @@
 import sys
 
 from airline_lake.cli import main
-print("Test")
 sys.exit(main())

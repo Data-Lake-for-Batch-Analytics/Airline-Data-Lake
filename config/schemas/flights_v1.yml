@@ -1,0 +1,64 @@
+# Schema contract, version 1
+#
+# This is the single place that says which CSV columns we need and what
+# type each one must be. The ingest and validate modules read it; nothing
+# about column names should be hard-coded.
+#
+# BTS field dictionary: https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ
+
+version: 1
+source_id: bts_ontime_reporting
+
+csv:
+  encoding: utf-8
+  delimiter: ","
+  header: true
+  empty_is_null: true
+
+# canonical name, where it comes from and the rules it must satisfy
+fields:
+  flight_date:
+    source: FlightDate
+    type: date             # YYYY-MM-DD
+    required: true
+    rules: [within_requested_month]
+  carrier_id:
+    source: DOT_ID_Reporting_Airline
+    type: integer
+    required: true
+    rules: [positive]
+  origin_airport_id:
+    source: OriginAirportID
+    type: integer
+    required: true
+    rules: [positive]
+  dest_airport_id:
+    source: DestAirportID
+    type: integer
+    required: true
+    rules: [positive]
+  flight_number:
+    source: Flight_Number_Reporting_Airline
+    type: string
+    required: false        # kept for inspection only; NOT a unique key
+  cancelled:
+    source: Cancelled
+    type: boolean
+    required: true
+    rules: [zero_or_one]   # source is numeric 0 or 1
+  diverted:
+    source: Diverted
+    type: boolean
+    required: true
+    rules: [zero_or_one]
+  arr_delay_minutes:
+    source: ArrDelay
+    type: double
+    required: false        # null is legitimate (cancelled / diverted flights)
+    rules: [finite]        # negative = arrived early.
+
+# Columns the pipeline adds itself (derives):
+#   arrival_eligible  = not cancelled AND not diverted AND arr_delay_minutes present
+#   year, month       = from flight_date (partition values)
+#   batch_id, run_id, record_id = lineage
+#   carrier_name, origin/dest airport labels = from reference files (may be null)

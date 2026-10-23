@@ -104,3 +104,20 @@ class ObjectStore:
         for chunk in body.iter_chunks(1024 * 1024):
             digest.update(chunk)
         return digest.hexdigest()
+
+#Key builders:
+def raw_key(year: int, month: int, batch_id: str) -> str:
+    return f"raw/source=bts/year={year:04d}/month={month:02d}/batch={batch_id}/source.csv"
+
+
+def layer_prefix(layer: str, table: str, year: int, month: int, run_id: str) -> str:
+    """Folder for one run's bronze / silver / gold output."""
+    return f"{layer}/table={table}/year={year:04d}/month={month:02d}/run={run_id}/"
+
+
+def quarantine_key(run_id: str) -> str:
+    return f"quarantine/run={run_id}/rejected.jsonl"
+
+
+def report_key(run_id: str) -> str:
+    return f"reports/run={run_id}/manifest.json"
