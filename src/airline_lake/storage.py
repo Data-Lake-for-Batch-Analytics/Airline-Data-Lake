@@ -7,14 +7,15 @@ The rest of the code never imports boto3.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
 from airline_lake.config import StorageConfig
 from airline_lake.errors import StorageError
 from airline_lake.identity import file_sha256
+
 import boto3
-import hashlib
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -115,8 +116,10 @@ def layer_prefix(layer: str, table: str, year: int, month: int, run_id: str) -> 
     return f"{layer}/table={table}/year={year:04d}/month={month:02d}/run={run_id}/"
 
 
-def quarantine_key(run_id: str) -> str:
-    return f"quarantine/run={run_id}/rejected.jsonl"
+def quarantine_key(run_id: str, stage: str | None = None) -> str:
+    if stage is None:
+        return f"quarantine/run={run_id}/rejected.jsonl"
+    return f"quarantine/run={run_id}/stage={stage}/rejected.jsonl"
 
 
 def report_key(run_id: str) -> str:
