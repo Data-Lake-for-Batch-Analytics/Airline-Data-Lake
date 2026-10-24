@@ -161,13 +161,12 @@ def check_header(csv_path: Path, fields: dict) -> list[str]:
 
     header = [name.strip() for name in header]
     if len(header) != len(set(header)):
-        raise InputError(f"CSV has repeated column names: {header}")
+        raise InputError("CSV has duplicate column names")
 
     required = [field["source"] for field in fields.values() if field.get("required")]
     missing = [name for name in required if name not in header]
     if missing:
-        raise InputError(f"{csv_path} is missing required column(s): {', '.join(missing)}"
-            "Check the `source:` names in the schema file against the CSV's first line.")
+        raise InputError(f"Missing required CSV columns: {', '.join(missing)}")
     
     return header
 
@@ -294,7 +293,7 @@ def ingest(context: RunContext, staged_csv: Path) -> StageResult:
     result = write_bronze(context, staged_csv, fields, output_dir)
 
     if file_sha256(staged_csv) != local_hash:
-        raise InputError("Input file changed while processing, retry the run with a stable copy")
+        raise InputError("Input changed during Bronze processing; retry with a stable snapshot")
 
     result.files.append(raw_file)
     result.warnings.extend(raw_result.warnings)
