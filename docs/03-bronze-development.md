@@ -21,7 +21,7 @@ Nonblank strings retain their original text. Numeric/date parsing ignores
 surrounding whitespace. Dates must be YYYY-MM-DD. Integer strings with a
 decimal point are conversion errors; integer overflow is also rejected.
 
-Bronze does not apply positivity, zero_or_one, within_requested_month,
+Bronze doesn't apply positivity, zero_or_one, within_requested_month,
 or finite rules. These belong to the later transformation stage.
 
 ## Files and evidence
@@ -56,11 +56,49 @@ Retries use a new run ID; matching Raw content may be reused.
 
 ## Tests
 
-Run from the repository root in the activated Python environment:
+Run from the repository root:
 
-python -m pytest tests/test_ingest.py tests/test_identity.py -q
-ruff check src/airline_lake/ingest.py src/airline_lake/storage.py tests/test_ingest.py
 
-The tiny fixture produces 11 source records, 10 Bronze records, and 1 reject
-(CAST_ArrDelay). These tests use actual Parquet and a fake object store.
-A separate manual check is needed for the real Garage integration.
+```bash
+python -m pytest tests/test_ingest.py -q
+```
+---
+
+This writes a small preview under var/tmp. It does not connect to Garage.
+Paste this whole block into the Ubuntu terminal. The PY lines mark the beginning and end of a short Python script. They are part of the terminal command.
+
+```bash
+python - <<'PY'
+from pathlib import Path
+
+from airline_lake.config import load_config
+from airline_lake.context import RunContext
+from airline_lake.identity import file_sha256, make_batch_id, new_run_id
+from airline_lake.ingest import load_schema, write_bronze
+
+config = load_config()
+csv_path = Path("tests/fixtures/flights_tiny.csv")
+context = RunContext(
+    config=config,
+    run_id=new_run_id(),
+    batch_id=make_batch_id(config.source.id, file_sha256(csv_path)),
+    year=2024,
+    month=1,
+    code_version="local-bronze-preview",
+    schema_version=1,
+)
+
+output_dir = config.runtime.temp_dir / context.run_id / "bronze"
+result = write_bronze(context, csv_path, load_schema(config.source.schema), output_dir)
+
+print("Counts:", result.counts)
+print("Reasons:", result.reject_reasons)
+print("Parquet:", output_dir / "part-00001.parquet")
+print("Quarantine:", output_dir / "rejected.jsonl")
+PY
+```
+
+The output should include:
+
+Counts: {'source_records': 11, 'bronze_records': 10, 'parse_rejected_records': 1}
+Reasons: {'CAST_ArrDelay': 1}
