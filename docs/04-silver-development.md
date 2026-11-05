@@ -1,8 +1,7 @@
 # Reading the Module
-`ingest.py` is where the raw and bronze stages occurred.
+`ingest.py` is where the raw and bronze stages occurred. This file starts with `read_bronze()` which takes in a Parquet file outputted by `ingest.py`. Next important function called is `write_silver()`, which starts parsing and validating the dataset. Further functions assist in the validation and verification process.
 
 # What Silver does
-
 - Validate Boolean flags
 - Verify numerical data to conform against the set rules
 - Join reference labels (airport/carrier reference data) into the datasets
@@ -11,8 +10,9 @@
 
 ## Output
 `silver.py`, if ran successfully with a good file, should output two files. The first file is a Parquet file of the validated and standardized datasets which include
-the joined reference labels. The field names are canonicalized 
-The second is a jsonl file that contains all of the rejected records as well as their reasons for rejection.
+the joined reference labels. The field names are canonicalized based on a schema. Below is the field breakdown for the silver dataset.
+
+The second is a jsonl file that contains all of the rejected records as well as their reasons for rejection. Each row of the quarantine file consists of the contents of the rejected row, record position, stage, and reason for rejection. 
 
 ### The Validated Datasets
 
@@ -35,21 +35,21 @@ The second is a jsonl file that contains all of the rejected records as well as 
 | `origin_airport_name` | `data/reference/` | VARCHAR | |
 | `dest_airport_name` | `data/reference/` | VARCHAR | |
 
-### The Quarantine File
-| 
-
 # Methods
-To accomplish the requirements, specifically joining reference labels, the pandas library is imported to join the reference labels into the datasets **as dataframes** as well as export the dataframe into a csv for the gold stage.
+To accomplish the requirements, specifically joining reference labels, the Parquet dataset is ingested through PyArrow and, after validation and standardization, is saved as another separate Parquet file.
 
-| Imported Methods | Description |
-
-| New Methods | Description |
+| Methods | Description |
 | --- | --- |
 | `read_bronze()` | Upload the bronze Parquet dataset and verify the input batch |
 | `validate()` | Performs the validation of a row and returns a converted row if successful |
-| `add_labels()` | Called by `validate()`, this adds the carrier and airport labels to the row. If unsuccessful, it returns null in the appropriate place.
+| `add_labels()` | Called by `validate()`, this adds the carrier and airport labels to the row. If an ID doesn't map to a carrier or airport, it returns null in the appropriate place. |
+| `build_silver()` | Stream verified rows into a new data structure that will become the silver Parquet file. |
+| `load_schema()`* | Read YAML and reject unsupported or incomplete configurations |
+| `check_header()`* | Checks for a usable header that has unique field names, all required fields, and at least one record to parse. |
 
-A successful `add_to_silver()` will call and return `StageResult(stage="silver")`.
+*<sub>\* Taken directly from or is a modified version of a method in `ingest.py`.</sub>*
+
+A successful `build_silver()` will call and return `StageResult(stage="silver")`.
 
 
 
