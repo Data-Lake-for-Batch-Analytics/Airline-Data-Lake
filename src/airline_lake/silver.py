@@ -4,6 +4,7 @@ General plan:
 2. Verify the batch and file
 3. Perform validation and standardization row by row, inspecting each column separately using Pandas and a new schema to add the excess fields.
 4. Use the reference labels and add to the rows accordingly based on IDs.
+    4a. Use a mock static object as a cache to retrieve previously seen ID-Label pairs faster.
 5. Save the validated rows into a data structure and the rejected row into a jsonl file with the rejection reason
 6. Export the structure as a Parquet file with Pandas as well as the rejections jsonl file.
 '''
