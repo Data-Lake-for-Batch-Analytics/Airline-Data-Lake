@@ -41,8 +41,8 @@ To accomplish the requirements, specifically joining reference labels, the Parqu
 | Methods | Description |
 | --- | --- |
 | `read_bronze()` | Upload the bronze Parquet dataset and verify the input batch |
-| `validate()` | Performs the validation of a row and returns a converted row if successful |
 | `add_labels()` | Called by `validate()`, this adds the carrier and airport labels to the row. If an ID doesn't map to a carrier or airport, it returns null in the appropriate place. |
+| `validate()` | Performs the validation of a row and returns a converted row if successful |
 | `build_silver()` | Stream verified rows into a new data structure that will become the silver Parquet file. |
 | `load_schema()`* | Read YAML and reject unsupported or incomplete configurations |
 | `check_header()`* | Checks for a usable header that has unique field names, all required fields, and at least one record to parse. |
