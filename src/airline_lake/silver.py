@@ -97,7 +97,7 @@ def validate_row(row: dict) -> tuple[bool, str]:
     # Check 4: Validate the boolean columns
     boolean_fields = ["Cancelled", "Diverted"]
     for field in boolean_fields:
-        if not isinstance(row[field], bool):
+        if row[field] not in (0, 1):
             failed_checks += 1
             reasons.append(f"Invalid boolean value in field {field}; expected 0 or 1")
 
