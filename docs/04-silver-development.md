@@ -27,7 +27,6 @@ The second is a jsonl file that contains all of the rejected records as well as 
 | `diverted` | Diverted | BOOLEAN | Source must be either 0 or 1 |
 | `arr_delay_minutes` | ArrDelay | DOUBLE | |
 | `arrival_eligible` | `cancelled`, `diverted`, and `arr_delay_minutes` | BOOLEAN | |
-| `[year, month]` | `flight_date` | INTEGER partition | Consistent with the requested period |
 | `batch_id` | Pipeline metadata | VARCHAR | **Required** |
 | `run_id` | Pipeline metadata | VARCHAR | **Required** |
 | `record_id` | Pipeline metadata | VARCHAR | **Required** |
@@ -41,13 +40,10 @@ To accomplish the requirements, specifically joining reference labels, the Parqu
 | Methods | Description |
 | --- | --- |
 | `read_bronze()` | Upload the bronze Parquet dataset and verify the input batch |
-| `add_labels()` | Called by `validate()`, this adds the carrier and airport labels to the row. If an ID doesn't map to a carrier or airport, it returns null in the appropriate place. |
-| `validate()` | Performs the validation of a row and returns a converted row if successful |
-| `build_silver()` | Stream verified rows into a new data structure that will become the silver Parquet file. |
-| `load_schema()`* | Read YAML and reject unsupported or incomplete configurations |
-| `check_header()`* | Checks for a usable header that has unique field names, all required fields, and at least one record to parse. |
-
-*<sub>\* Taken directly from or is a modified version of a method in `ingest.py`.</sub>*
+| `add_labels()` | Takes in the validated good rows of the bronze file and add the carrier & airport labels. This is also where the type conversions happen. |
+| `validate_table()` | Performs the validation of a table, returning a table of the good rows and a list of bad rows |
+| `write_silver()` | Stream verified rows into a new data structure that will become the silver Parquet file. |
+| `find_reason()` | Takes in the table of bad rows and determine why those rows were rejected. |
 
 A successful `build_silver()` will call and return `StageResult(stage="silver")`.
 
