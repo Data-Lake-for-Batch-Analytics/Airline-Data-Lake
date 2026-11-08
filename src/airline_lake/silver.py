@@ -2,15 +2,10 @@
 General plan:
 1. Ingest the Parquet file using PyArrow
 2. Verify the batch and file
-3. Perform validation and standardization row by row, inspecting each column separately using Pandas and a new schema to add the excess fields.
-4. Use the reference labels and add to the rows accordingly based on IDs.
-    4a. Use a mock static object as a cache to retrieve previously seen ID-Label pairs faster.
-5. Save the validated rows into a data structure and the rejected row into a jsonl file with the rejection reason
-6. Export the structure as a Parquet file with Pandas as well as the rejections jsonl file.
-
-Current status:
-Methods only work with 1 row at a time. Validation is overall done
-Needs work: Bronze ingestion, adding labels with returning the full row, write_silver()
+3. Perform validation and standardization, inspecting each column for rule conformation.
+4. Use the reference labels and add to the rows accordingly based on IDs for carriers and airports.
+5a. Save the validated rows into a Parquet file with their labels and entry types
+5b. Save the rejected rows along with all reasons for rejection.
 '''
 
 # Copied from ingest.py, remove libraries as needed
@@ -39,7 +34,6 @@ from airline_lake.storage import (
     ObjectStore,
     layer_prefix,
     quarantine_key,
-    raw_key,
 )
 
 SILVER_FILENAME = "part-0002.parquet"
@@ -47,6 +41,7 @@ SILVER_FILENAME = "part-0002.parquet"
 def read_bronze(context: RunContext, bronze_path: Path) -> StageResult:
     '''
     This simply ensures the bronze path is secure. It reads the bronze path and makes sure the file is found and within the right batch.
+    Similar to the injestion of the raw and bronze stages, errors end the function early. There is also a check for if every row was rejected.
     '''
     bronze_path = Path(bronze_path)
     if not bronze_path.is_file():
@@ -80,7 +75,10 @@ def read_bronze(context: RunContext, bronze_path: Path) -> StageResult:
         )
     )
 
-    silver_path = output_dir / SILVER_FILENAME
+    if result.counts["silver_records"] == 0:
+        raise InputError(
+            f"All records were rejected; no Silver file was uploaded. See {reject_key}"
+        )
 
     prefix = layer_prefix("silver", "flights", context.year, context.month, context.run_id)
     silver_key = prefix + SILVER_FILENAME
@@ -110,7 +108,7 @@ def find_reason(row: dict) -> list[str]:
         if field not in row or row[field] is None:
             reasons.append(f"Missing required field: {field}")
 
-    # Check 2: Validate FlightDate format (YYYY-MM-DD)
+    # Check 2: Validate FlightDate format (YYYY-MM-DD) (doesn't do anything)
     try:
         date.fromisoformat(row["FlightDate"])
     except ValueError:
@@ -141,7 +139,7 @@ def validate_table(table: pa.Table) -> tuple[pa.Table, list]:
     required_fields = ["DOT_ID_Reporting_Airline", "OriginAirportID", "DestAirportID", "FlightDate", "batch_id", "run_id", "record_id"]
     field_check = pc.is_valid(table[required_fields])
 
-    # Check 2: Validate FlightDate format (YYYY-MM-DD)
+    # Check 2: Validate FlightDate format (YYYY-MM-DD) (doesn't do anything)
     flight_date_check = pc.match_substring_regex(table["FlightDate"], r"^\d{4}-\d{2}-\d{2}$")
 
     # Check 3: Validate that IDs are positive integers
@@ -223,6 +221,15 @@ def add_labels(df: pa.Table) -> pa.Table:
     return pa.Table.from_pylist(silver_rows)
 
 def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> StageResult:
+    '''
+    This method writes the silver file as well as the silver quarantine file. It takes in the context, output directory, and the bronze path.
+    It first loads the brozne file and establish the parquet writer. The json quarantine file can be written when needed.
+    Each row is checked in sets/batches and then validated as a subtable together. The validated rows and rejected rows are outputed into two different structures.
+    Each batch is of size chunk_rows. If the size of the bronze file doesn't divide evenly into the max batch size, the last batch is smaller than the rest.
+    The rejected rows are dealt with first, where each row is added to the quarantine file individually. Before that, the rejection reasons are discovered through the same checks.
+    After the rejected rows are dealt with, the validated rows are given labels where they are also type checked, and each row is given an extra boolean value for gold analysis.
+    Once the labels (if any) are added, they are then written to the silver file. The process repeats until every batch of rows are dealt with
+    '''
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         silver_path = output_dir / SILVER_FILENAME

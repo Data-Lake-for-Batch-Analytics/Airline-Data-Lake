@@ -30,9 +30,9 @@ The second is a jsonl file that contains all of the rejected records as well as 
 | `batch_id` | Pipeline metadata | VARCHAR | **Required** |
 | `run_id` | Pipeline metadata | VARCHAR | **Required** |
 | `record_id` | Pipeline metadata | VARCHAR | **Required** |
-| `carrier_name` | `data/reference/` | VARCHAR | |
-| `origin_airport_name` | `data/reference/` | VARCHAR | |
-| `dest_airport_name` | `data/reference/` | VARCHAR | |
+| `carrier_name` | `data/reference/label_refs.md` Line 1 | VARCHAR | |
+| `origin_airport_name` | `data/reference/label_refs.md` Line 2 | VARCHAR | |
+| `dest_airport_name` | `data/reference/label_refs.md` Line 2 | VARCHAR | |
 
 # Methods
 To accomplish the requirements, specifically joining reference labels, the Parquet dataset is ingested through PyArrow and, after validation and standardization, is saved as another separate Parquet file.
@@ -45,7 +45,15 @@ To accomplish the requirements, specifically joining reference labels, the Parqu
 | `write_silver()` | Stream verified rows with the labels (if it exists) and proper types into the silver Parquet file. It also adds bad rows to a quarantine jsonl file. |
 | `find_reason()` | Takes in the table of bad rows and determine why those rows were rejected. |
 
-A successful `build_silver()` will call and return `StageResult(stage="silver")`.
+A successful `build_silver()` will call and return `StageResult(stage="silver")`. The rejected rows are also stated to come from silver.
+All of the names are attempted to be consistent with the previous stages.
+The validation process checks on 3 important qualities to the row:
+1. Is all the required fields filled and not null?
+2. Are the carrier and airport IDs positive integers?
+3. Are the boolean columns (cancelled and diverted) binary values?
+If a row fails any of these checks, the entire row is rejected and excluded from the silver file. It is moved to the silver quarantine.
+
+For adding labels, `label_refs.md` has two links on two separate lines. Both links do not load a webpage when opened. When opening the link, it downloads a specific csv file containing the ID-Label pairs of the carriers and airports, depending on which one is opened. For efficiency, the files are only downloaded once in the program. For ease, the method searches through the saved csvs for the pairs, which persists across calls as a method dot attribute.
 
 
 
