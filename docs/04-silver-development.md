@@ -42,7 +42,7 @@ To accomplish the requirements, specifically joining reference labels, the Parqu
 | `read_bronze()` | Upload the bronze Parquet dataset and verify the input batch |
 | `add_labels()` | Takes in the validated good rows of the bronze file and add the carrier & airport labels. This is also where the type conversions happen. |
 | `validate_table()` | Performs the validation of a table, returning a table of the good rows and a list of bad rows |
-| `write_silver()` | Stream verified rows into a new data structure that will become the silver Parquet file. |
+| `write_silver()` | Stream verified rows with the labels (if it exists) and proper types into the silver Parquet file. It also adds bad rows to a quarantine jsonl file. |
 | `find_reason()` | Takes in the table of bad rows and determine why those rows were rejected. |
 
 A successful `build_silver()` will call and return `StageResult(stage="silver")`.
