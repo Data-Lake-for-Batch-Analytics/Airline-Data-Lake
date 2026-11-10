@@ -4,7 +4,7 @@ import pytest
  
 from airline_lake.catalog import Catalog
 from airline_lake.context import OutputFile
-from airline_lake.errors import LakeError
+from airline_lake.errors import LakeError, PeriodConflictError
  
 SOURCE = "bts"
  
@@ -89,7 +89,39 @@ def test_publish_makes_the_month_official(catalog):
     assert catalog.published_files(SOURCE, "2024-01", "2024-12", "monthly_carrier") == {
         "2024-01": [gold_file("run1").key]
     }
- 
+
+def test_publishing_under_the_wrong_month_is_refused(catalog):
+    # February already has an official run.
+    start(catalog, "run1", batch_id="feb_batch", period="2024-02")
+    catalog.publish_run("run1", [gold_file("run1")], "2024-02")
+
+    # A January file shouldn't be able to replace it.
+    start(catalog, "run2", batch_id="jan_batch", period="2024-01")
+    with pytest.raises(LakeError):
+        catalog.publish_run("run2", [gold_file("run2")], "2024-02")
+
+    assert catalog.find_published_batch(SOURCE, "2024-02") == "feb_batch"
+    assert catalog.find_published_batch(SOURCE, "2024-01") is None
+    rows = catalog._db.execute("SELECT run_id FROM output_file").fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "run1"
+    assert catalog.get_run("run2")["status"] == "RUNNING"
+
+def test_a_different_file_cannot_replace_a_published_month(catalog):
+    # January is already published from one file.
+    start(catalog, "run1", batch_id="jan_first_file")
+    catalog.publish_run("run1", [gold_file("run1")], "2024-01")
+
+    # A second, different January file must not replace it.
+    start(catalog, "run2", batch_id="jan_second_file")
+    with pytest.raises(PeriodConflictError):
+        catalog.publish_run("run2", [gold_file("run2")], "2024-01")
+
+    assert catalog.find_published_batch(SOURCE, "2024-01") == "jan_first_file"
+    rows = catalog._db.execute("SELECT run_id FROM output_file").fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "run1"
+    assert catalog.get_run("run2")["status"] == "RUNNING"
  
 def test_publish_is_all_or_nothing(catalog):
     start(catalog, "run1")
@@ -144,4 +176,26 @@ def test_crashed_runs_are_marked_interrupted(catalog):
         assert run["status"] == "FAILED"
         assert run["error_code"] == "INTERRUPTED"
     assert catalog.get_run("run3")["error_code"] == "INPUT"
+
+def test_published_files_only_returns_the_layer_asked_for(catalog):
+    # Raw, bronze and silver all use dataset "flights". Here we test to make sure that the published files method only returns the layer asked for, and not just the dataset.
+    outputs = []
+    for layer in ["raw", "bronze", "silver"]:
+        outputs.append(
+            OutputFile(
+                layer=layer,
+                dataset="flights",
+                key=f"{layer}/flights/year=2024/month=01/run=run1/part-00001.parquet",
+                sha256="ab" * 32,
+                size_bytes=100,
+            )
+        )
+    start(catalog, "run1")
+    catalog.publish_run("run1", outputs, "2024-01")
+
+    files = catalog.published_files(SOURCE, "2024-01", "2024-01", "silver", "flights")
+
+    assert files == {
+        "2024-01": ["silver/flights/year=2024/month=01/run=run1/part-00001.parquet"]
+    }
  

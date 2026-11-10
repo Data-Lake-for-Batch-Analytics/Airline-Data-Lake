@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from airline_lake.context import OutputFile
-from airline_lake.errors import LakeError
+from airline_lake.errors import LakeError, PeriodConflictError
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS batch (
@@ -245,9 +245,24 @@ class Catalog:
             raise LakeError(f"Run {run_id} has no batch and cannot be published")
 
         batch = self._db.execute(
-            "SELECT source_id FROM batch WHERE batch_id = ?",
+            "SELECT source_id, period FROM batch WHERE batch_id = ?",
             (run["batch_id"],),).fetchone()
         source_id = batch["source_id"]
+
+        # Read a batch's registered month too so if it doesn't match, it raises an error.
+        if batch["period"] != period:
+            raise LakeError(
+                f"Run {run_id} processed a file for {batch['period']}, "
+                f"so it cannot be published as {period}"
+            )
+        
+        #A check to make sure that a different file for the same month won't be replaced. Although I think this is impossible because we should have a check far before this earlier in the pipeline.
+        published_batch = self.find_published_batch(source_id, period)
+        if published_batch is not None and published_batch != run["batch_id"]:
+            raise PeriodConflictError(
+                f"A different file is already published for {period}; "
+                f"run {run_id} was not published."
+            )
 
         try:
             # Write 1: one output_file row per file this run produced.
@@ -351,11 +366,13 @@ class Catalog:
         return run
 
     def published_files(
-        self, source_id: str, period_from: str, period_to: str, dataset: str
-    ) -> dict[str, list[str]]:
+        self, source_id: str, period_from: str, period_to: str, layer: str, dataset: str) -> dict[str, list[str]]:
         """{period: [object_uri, ...]} for the official run of each month in
         the range. query.py hands these lists to DuckDB. This is what
-        allows DuckDB to know what files to read for the dataset."""
+        allows DuckDB to know what files to read for the dataset.
+
+        Both layer and dataset are needed: raw, bronze and silver all use
+        dataset "flights", so the dataset alone would mix the three."""
         rows = self._db.execute(
             """
             SELECT publication.period, output_file.object_uri
@@ -363,10 +380,11 @@ class Catalog:
             JOIN output_file ON output_file.run_id = publication.run_id
             WHERE publication.source_id = ?
               AND publication.period BETWEEN ? AND ?
+              AND output_file.layer = ?
               AND output_file.dataset = ?
             ORDER BY publication.period, output_file.object_uri
             """,
-            (source_id, period_from, period_to, dataset),).fetchall()
+            (source_id, period_from, period_to, layer, dataset),).fetchall()
 
         files = {}
         for row in rows:
