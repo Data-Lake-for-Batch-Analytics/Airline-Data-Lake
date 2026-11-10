@@ -62,3 +62,4 @@ For adding labels, `label_refs.md` has two links on two separate lines. Both lin
 
 # Unit Testing
 In addition to this file and the silver code, there is a pytest file located at `tests/test_silver.py`. Within this file, there is one test for each method where multiple assertions happen.
+To make this happen, the context method from `test_ingest.py` was moved to the testing file.

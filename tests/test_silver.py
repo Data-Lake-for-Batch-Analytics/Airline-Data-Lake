@@ -23,7 +23,7 @@ SCHEMA = ROOT / "config/schemas/flights_v1.yml"
 
 
 # Taken from test_ingest.py
-def context(tmp_path, filePath):
+def context(tmp_path: Path, filePath: Path):
     config = load_config(ROOT / "config/project.yml")
     config = replace(
         config,
@@ -40,13 +40,24 @@ def context(tmp_path, filePath):
         schema_version=1,
     )
 
-def test_reading(tmp_path):
-    output1 = tmp_path / "output"
-    testContext = context(tmp_path, FIXTURE)
-    write_bronze(testContext, FIXTURE, load_schema(SCHEMA), output1)
-    testContext = context(output1, output1 / "part-00001.parquet")
-    result = read_bronze(testContext, output1 / "part-00001.parquet")
+@pytest.fixture(scope="session")
+def bronze_file(tmp_path_factory):
+    shareTMP = tmp_path_factory.mktemp("bronze-file")
+    output = shareTMP / "output"
+
+    testContext = context(shareTMP, FIXTURE)
+    write_bronze(testContext, FIXTURE, load_schema(SCHEMA), output)
+
+    return output / "part-00001.parquet"
+
+def test_reading(tmp_path, bronze_file):
+    output = tmp_path / "output-silver"
+    testContext = context(tmp_path, bronze_file)
+
+    result = read_bronze(testContext, bronze_file)
     assert result.stage == "silver"
+    assert result.counts["silver_records"] == 5
+    assert result.counts["rejected_silver_records"] == 5
 
 # def test_validation():
 #     assert
