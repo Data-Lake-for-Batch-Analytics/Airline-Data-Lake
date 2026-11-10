@@ -15,7 +15,6 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pyarrow.compute as pc
-import yaml
 
 from urllib.request import urlopen
 import csv
@@ -28,13 +27,13 @@ from airline_lake.errors import (
     ReconciliationError,
     StorageError,
 )
-from airline_lake.identity import file_sha256, make_batch_id, make_record_id
+from airline_lake.identity import file_sha256, make_batch_id
 from airline_lake.storage import (
-    ObjectInfo,
     ObjectStore,
     layer_prefix,
     quarantine_key,
 )
+from airline_lake.ingest import build_bronze_schema
 
 SILVER_FILENAME = "part-0002.parquet"
 
@@ -105,7 +104,7 @@ def find_reason(row: dict) -> list[str]:
     # Check 1: Ensure required fields are present
     required_fields = ["DOT_ID_Reporting_Airline", "OriginAirportID", "DestAirportID", "FlightDate", "batch_id", "run_id", "record_id"]
     for field in required_fields:
-        if field not in row or row[field] is None:
+        if field not in row or row[field] in [None, ""]:
             reasons.append(f"Missing required field: {field}")
 
     # Check 2: Validate FlightDate format (YYYY-MM-DD) (doesn't do anything)
@@ -137,7 +136,9 @@ def validate_table(table: pa.Table) -> tuple[pa.Table, list]:
 
     # Check 1: Ensure required fields are present
     required_fields = ["DOT_ID_Reporting_Airline", "OriginAirportID", "DestAirportID", "FlightDate", "batch_id", "run_id", "record_id"]
-    field_check = pc.is_valid(table[required_fields])
+    field_check = pc.is_valid(table[required_fields[0]])
+    for i in range(len(required_fields), 1):
+        field_check = pc.and_(field_check, pc.is_valid(table[required_fields[i]]))
 
     # Check 2: Validate FlightDate format (YYYY-MM-DD) (doesn't do anything)
     flight_date_check = pc.match_substring_regex(table["FlightDate"], r"^\d{4}-\d{2}-\d{2}$")
@@ -235,18 +236,26 @@ def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> St
         silver_path = output_dir / SILVER_FILENAME
         rejected_path = output_dir / "rejected.jsonl"
 
+        # Silver schema goes here
+        silver_schema = ([
+            ()
+        ])
+
         bronze_file = pq.ParquetFile(bronze_path)
-        silver_writer = pq.ParquetWriter(silver_path)
+        silver_writer = pq.ParquetWriter(silver_path, bronze_file.schema.to_arrow_schema(), compression = "zstd")
         result = StageResult(stage="silver")
         result.counts = {"silver_records": 0, "rejected_silver_records": 0}
-
-        for batch in bronze_file.iter_batches(batch_size=context.config.runtime.chunk_rows):
-            df = pa.Table.from_batches([batch])
-            good_table, bad_table = validate_table(df)
-            if bad_table:
-                for row in bad_table:
-                    reasons = find_reason(row)
-                    with open(rejected_path, "a", encoding="utf-8") as f:
+        with (
+            pq.ParquetFile(bronze_path) as bronze_file,
+            pq.ParquetWriter(silver_path, bronze_file.schema.to_arrow_schema(), compression = "zstd") as silver_writer,
+            open(rejected_path, "a", encoding="utf-8") as f
+        ):
+            for batch in bronze_file.iter_batches(batch_size=context.config.runtime.chunk_rows):
+                df = pa.Table.from_batches([batch])
+                good_table, bad_table = validate_table(df)
+                if bad_table:
+                    for row in bad_table:
+                        reasons = find_reason(row)
                         entry = {
                             "batch_id": context.batch_id,
                             "run_id": context.run_id,
@@ -259,11 +268,11 @@ def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> St
                         for reason in reasons:
                             result.reject_reasons[reason] = result.reject_reasons.get(reason, 0) + 1
                         result.counts["rejected_silver_records"] += 1
-            good_table = add_labels(good_table)
-            silver_writer.write_table(good_table)
-            result.counts["silver_records"] += good_table.num_rows
+                good_table = add_labels(good_table)
+                silver_writer.write(good_table)
+                result.counts["silver_records"] += good_table.num_rows
     except (OSError, pa.ArrowException) as exc:
-        raise StorageError(f"Could not write Silver stage files in {output_dir}") from exc
+        raise StorageError(f"{exc[1]}\nCould not write Silver stage files in {output_dir}") from exc
 
     silver_writer.close()
 
