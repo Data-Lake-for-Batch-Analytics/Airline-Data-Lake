@@ -105,83 +105,87 @@ then call Catalog.publish_run once with the complete manifest. Gold does not
 publish by itself. Retrying requires a fresh run ID and new output directories;
 Gold refuses to overwrite an existing local output directory.
 
-The current pipeline.py and ingest/query CLI paths are still stubs. This change
-provides a callable Gold stage and the local walkthrough below. Wiring the full
-batch command and catalog-backed query interface remains integration work.
+The ingest CLI now calls pipeline.run_batch, which connects ingest(),
+read_bronze(), and aggregate(). It returns OUTPUTS_READY after processing and
+uploads finish. Catalog publication, batch locking, duplicate-batch skipping,
+report generation, and the status/query commands remain integration work.
 
-## Local walkthrough
+## Running from the CLI
 
-Run this from the repository root with the project's virtual environment active.
-It uses the existing tiny flight fixture and fictional reference labels, leaves
-inspectable files under var/tmp, and requires neither Garage nor a catalog.
-The demo-only Silver descriptor is not a claim that the file was uploaded.
+From the repository root, activate the virtual environment and use the existing
+command with a supported CSV and its reporting month:
 
 ```bash
-python - <<'PY'
-from dataclasses import replace
-from pathlib import Path
-
-import duckdb
-
-from airline_lake.config import load_config
-from airline_lake.context import OutputFile, RunContext
-from airline_lake.gold import write_gold
-from airline_lake.identity import file_sha256, make_batch_id, new_run_id
-from airline_lake.ingest import BRONZE_FILENAME, load_schema, write_bronze
-from airline_lake.silver import SILVER_FILENAME, write_silver
-
-config = load_config()
-config = replace(
-    config,
-    source=replace(config.source, reference_dir=Path("tests/fixtures/references")),
-)
-csv_path = Path("tests/fixtures/flights_tiny.csv")
-fields = load_schema(config.source.schema)
-context = RunContext(
-    config, new_run_id(), make_batch_id(config.source.id, file_sha256(csv_path)),
-    2024, 1, "local-demo", 1,
-)
-work = config.runtime.temp_dir / context.run_id
-write_bronze(context, csv_path, fields, work / "bronze")
-silver = write_silver(context, work / "silver", work / "bronze" / BRONZE_FILENAME)
-path = work / "silver" / SILVER_FILENAME
-descriptor = OutputFile(
-    "silver", "flights", "local-demo-only", file_sha256(path),
-    path.stat().st_size, silver.counts["silver_records"],
-)
-result = write_gold(context, work / "gold", path, descriptor)
-print("Gold files:", work / "gold")
-print("Counts:", result.counts)
-
-with duckdb.connect() as db:
-    db.read_parquet(
-        str(work / "gold/monthly_carrier.parquet"), hive_partitioning=False
-    ).create_view("monthly_carrier")
-    print(db.sql("""
-        SELECT carrier_id, carrier_name, flight_count, cancelled_count,
-               arrival_eligible_count, arrival_excluded_count,
-               cancellation_pct, ontime_arrival_pct, mean_arrival_delay_minutes
-        FROM monthly_carrier ORDER BY carrier_id
-    """).fetchall())
-    print("Overall (flights, cancellation %, on-time %, mean delay):", db.sql("""
-        SELECT sum(flight_count),
-               100.0 * sum(cancelled_count) / nullif(sum(flight_count), 0),
-               100.0 * sum(ontime_arrival_count) / nullif(sum(arrival_eligible_count), 0),
-               sum(arrival_delay_sum) / nullif(sum(arrival_eligible_count), 0)
-        FROM monthly_carrier
-    """).fetchone())
-PY
+python -m airline_lake ingest --file data/incoming/2024-01.csv --period 2024-01
 ```
 
-Expected: 8 Silver flights and 3 rows in each of the four Gold files. The overall
-tuple is (8, 12.5, 60.0, 22.4). Labels in this walkthrough are test labels.
-The printed run ID is new each time. "local-demo" is a demo version marker, and
-normal processing should supply the actual Git commit through RunContext.
+Replace the example filename with your actual file. Garage must be running,
+.env must contain valid storage credentials, and source.reference_dir must
+contain the carrier and airport CSVs described in the Silver guide.
 
-The second query also shows how to combine periods: sum counts and delay sums
-before dividing, rather than averaging monthly percentages. When querying
-multiple months, load only the files selected by the catalog for those months,
-not every historical run. Group by carrier_id if retaining carrier-level results.
+pipeline.run_batch creates one context and calls the existing ingest(),
+read_bronze(), and aggregate() functions in order. Ingestion preserves Raw;
+Bronze, Silver, and Gold build local files and upload through the storage adapter.
+Their checks and calculations stay in the existing stage modules.
+
+A successful command prints OUTPUTS_READY, the run/batch IDs, counts, warnings,
+and each Gold file's local path, Garage object key, and row count. The local
+files remain under var/tmp/<run_id>/gold. Inspect the listed Parquet files to
+see the actual summaries.
+
+OUTPUTS_READY means processing and uploads completed. published=false means
+this prototype command does not update the catalog. Locking, duplicate-batch
+skipping, report generation, and publication remain separate work. Run one
+batch at a time. Each invocation uses a new run ID, including repeated input.
+Failures stop the command with a nonzero exit and can leave diagnostic files
+or uploaded objects from earlier stages. Keep the source CSV unchanged during
+processing. The current stages support the version-1 flight contract.
+
+The code version comes from Git and marks tracked edits as dirty. ZIP checkouts
+without Git report unversioned. Commit the code used for a recorded demo so its
+revision is identifiable.
+
+### Small presentation example
+
+Use a separate configuration for fictional reference fixtures. Create a copy:
+
+```bash
+mkdir -p var
+cp config/project.yml var/demo.yml
+```
+
+In var/demo.yml, change only source.reference_dir to tests/fixtures/references.
+Then run:
+
+```bash
+python -m airline_lake --config var/demo.yml ingest --file tests/fixtures/flights_tiny.csv --period 2024-01
+```
+
+This command uses real Garage uploads, including the fictional reference snapshots.
+It does not publish them. Keep the demo configuration separate from real data runs.
+
+Expected counts: 11 source records, 10 Bronze records, 1 Bronze rejection,
+8 Silver records, and 2 Silver rejections. Each Gold dataset has 3 rows.
+Overall metrics are 12.5% cancellations, 60% on-time eligible arrivals, and
+22.4 minutes mean signed arrival delay. These are fixture results, not a real
+monthly BTS performance report.
+
+To inspect the carrier output, substitute the returned run ID in this command:
+
+```bash
+python -c "import duckdb, sys; duckdb.read_parquet(sys.argv[1], hive_partitioning=False).project('carrier_id, flight_count, cancellation_pct, ontime_arrival_pct, mean_arrival_delay_minutes').show()" var/tmp/RUN_ID/gold/monthly_carrier.parquet
+```
+
+### Pipeline checks
+
+```bash
+python -m pytest tests/test_pipeline.py -q
+```
+
+Five cases check CLI-to-Gold outputs, invalid periods, a month mismatch, and
+Gold failure propagation. They use the real processing functions and replace
+only Garage storage. The CLI command above must also be run against the team's
+Garage environment before claiming that the complete storage path was verified.
 
 ## Tests
 
