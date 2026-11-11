@@ -86,7 +86,7 @@ def test_publish_makes_the_month_official(catalog):
     run = catalog.get_run("run1")
     assert run["status"] == "SUCCEEDED"
     assert run["counts"] == {"silver_records": 8}
-    assert catalog.published_files(SOURCE, "2024-01", "2024-12", "monthly_carrier") == {
+    assert catalog.published_files(SOURCE, "2024-01", "2024-12", "gold", "monthly_carrier") == {
         "2024-01": [gold_file("run1").key]
     }
 
@@ -151,7 +151,7 @@ def test_failed_run_files_are_never_listed(catalog):
     catalog.fail_run("run1", "RECONCILIATION")
     assert catalog.get_run("run1")["error_code"] == "RECONCILIATION"
     assert catalog.find_published_batch(SOURCE, "2024-01") is None
-    assert catalog.published_files(SOURCE, "2024-01", "2024-12", "monthly_carrier") == {}
+    assert catalog.published_files(SOURCE, "2024-01", "2024-12", "gold","monthly_carrier") == {}
  
  
 def test_finished_run_cannot_be_changed(catalog):
