@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS run (
 
 CREATE TABLE IF NOT EXISTS output_file (
     run_id          TEXT NOT NULL REFERENCES run (run_id),
-    object_uri      TEXT NOT NULL,
+    object_uri      TEXT NOT NULL,          -- bucket key, not s3://
     layer           TEXT NOT NULL,
     dataset         TEXT NOT NULL,
     sha256          TEXT NOT NULL,
