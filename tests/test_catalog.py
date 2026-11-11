@@ -161,6 +161,21 @@ def test_finished_run_cannot_be_changed(catalog):
         catalog.fail_run("run1", "ERROR")
     with pytest.raises(LakeError):
         catalog.publish_run("run1", [], "2024-01")
+    with pytest.raises(LakeError):
+        catalog.record_reference_hashes("run1", {"carriers.csv": "ab" * 32})
+
+def test_reference_hashes_are_saved_with_the_run(catalog):
+    start(catalog, "run1")
+    assert catalog.get_run("run1")["reference_hashes"] == {}
+
+    hashes = {"carriers.csv": "ab" * 32, "airports.csv": "cd" * 32}
+    catalog.record_reference_hashes("run1", hashes)
+
+    assert catalog.get_run("run1")["reference_hashes"] == hashes
+
+    # still there after the run is published.
+    catalog.publish_run("run1", [gold_file("run1")], "2024-01")
+    assert catalog.get_run("run1")["reference_hashes"] == hashes
  
  
 def test_crashed_runs_are_marked_interrupted(catalog):

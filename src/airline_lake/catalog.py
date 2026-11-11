@@ -227,6 +227,19 @@ class Catalog:
         )
         self._db.commit()
 
+    def record_reference_hashes(self, run_id: str, reference_hashes: dict[str, str]) -> None:
+        """Save which lookup files this run used, as {file name: sha256},
+        e.g. {"carriers.csv": "ab12...", "airports.csv": "cd34..."}.
+        Call it once the transform stage has hashed the reference files, so
+        any silver or gold number can be traced to the exact lookups."""
+        self._require_unfinished_run(run_id)
+
+        self._db.execute(
+            "UPDATE run SET reference_hashes = ? WHERE run_id = ?",
+            (json.dumps(reference_hashes), run_id),
+        )
+        self._db.commit()
+
     def publish_run(
         self,
         run_id: str,
@@ -362,6 +375,12 @@ class Catalog:
             run["counts"] = json.loads(run["counts"])
         else:
             run["counts"] = {}
+
+        # reference_hashes is stored the same way.
+        if run["reference_hashes"]:
+            run["reference_hashes"] = json.loads(run["reference_hashes"])
+        else:
+            run["reference_hashes"] = {}
 
         return run
 
