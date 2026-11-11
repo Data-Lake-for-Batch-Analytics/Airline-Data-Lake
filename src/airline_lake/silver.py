@@ -9,7 +9,6 @@ General plan:
 '''
 
 # Copied from ingest.py, remove libraries as needed
-from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
@@ -21,21 +20,16 @@ import csv
 import json
 
 from airline_lake.context import OutputFile, RunContext, StageResult
-from airline_lake.errors import (
-    ConfigError,
-    InputError,
-    ReconciliationError,
-    StorageError,
-)
+from airline_lake.errors import InputError, StorageError
 from airline_lake.identity import file_sha256, make_batch_id
 from airline_lake.storage import (
     ObjectStore,
     layer_prefix,
     quarantine_key,
 )
-from airline_lake.ingest import build_bronze_schema
+from datetime import datetime
 
-SILVER_FILENAME = "part-0002.parquet"
+SILVER_FILENAME = "part-00002.parquet"
 
 def read_bronze(context: RunContext, bronze_path: Path) -> StageResult:
     '''
@@ -123,6 +117,9 @@ def find_reason(row: dict) -> list[str]:
         if row[field] not in (0, 1):
             reasons.append(f"Invalid boolean value in field {field}; expected 0 or 1")
 
+    if not row["Cancelled"] and not row["Diverted"] and row["ArrDelay"] is None:
+        reasons.append("Flight wasn't cancelled or diverted, but never arrived")
+
     return reasons
   
 def validate_table(table: pa.Table) -> tuple[pa.Table, list]:
@@ -134,8 +131,9 @@ def validate_table(table: pa.Table) -> tuple[pa.Table, list]:
 
     # Check 1: Ensure required fields are present
     required_fields = ["DOT_ID_Reporting_Airline", "OriginAirportID", "DestAirportID", "FlightDate", "batch_id", "run_id", "record_id"]
-    field_check = pc.is_valid(table[required_fields[0]])
+    field_check = pc.is_valid(table[required_fields[0]]).combine_chunks()
     for i in range(1, len(required_fields)):
+        valid_field = pc.is_valid(table[required_fields[i]]).combine_chunks()
         field_check = pc.and_(field_check, pc.is_valid(table[required_fields[i]]))
 
     # Check 2: Validate FlightDate format (YYYY-MM-DD) (doesn't do anything)
@@ -143,20 +141,31 @@ def validate_table(table: pa.Table) -> tuple[pa.Table, list]:
 
     # Check 3: Validate that IDs are positive integers
     id_fields = ["OriginAirportID", "DestAirportID", "DOT_ID_Reporting_Airline"]
-    id_checks = [pc.greater(table[field], 0) for field in id_fields]
+    id_checks = []
+    for field in id_fields:
+        is_valid_id = pc.is_valid(table[field])
+        is_positive = pc.greater(table[field], 0)
+        valid_id_check = pc.and_(is_valid_id, is_positive)
+        id_checks.append(valid_id_check)
 
     # Check 4: Validate the boolean columns
     boolean_fields = ["Cancelled", "Diverted"]
     boolean_checks = [pc.is_in(table[field], pa.array([0.00, 1.00])) for field in boolean_fields]
 
-    # Check 5: Ensure the float fields are actually numbers
-    double_check = [pc.is_valid(table["ArrDelay"])]
+    # Check 5: Ensure the flight exclusively either arrived or was cancelled/diverted
+    not_cancelled = pc.equal(table["Cancelled"], 0.00)
+    not_diverted = pc.equal(table["Diverted"], 0.00)
+
+    arrived = pc.and_(not_cancelled, not_diverted)
+    valid_delay = pc.is_valid(table["ArrDelay"])
+    double_check = [pc.or_(pc.invert(arrived), valid_delay)]
 
     # Filter out the rows that failed at least 1 check and make a separate PyArrow table for them along with the reason for rejection
     all_checks = [field_check, flight_date_check] + id_checks + boolean_checks + double_check
     valid_rows_check = all_checks[0]
     for check in all_checks[1:]:
         valid_rows_check = pc.and_(valid_rows_check, check)
+    valid_rows_check = pc.fill_null(valid_rows_check, False)
     invalid_rows_check = pc.invert(valid_rows_check)
 
     good_rows = table.filter(valid_rows_check)
@@ -196,19 +205,27 @@ def add_labels(df: pa.Table, table_schema: pa.Schema) -> pa.Table:
     silver_rows = []
 
     for row in df.to_pylist():
-        carrier_label = add_labels.carrier_pairs.get(row["DOT_ID_Reporting_Airline"])
-        origin_label = add_labels.airport_pairs.get(row["OriginAirportID"])
-        dest_label = add_labels.airport_pairs.get(row["DestAirportID"])
+        carrier_id = int(row["DOT_ID_Reporting_Airline"])
+        origin_airport_id = int(row["OriginAirportID"])
+        dest_airport_id = int(row["DestAirportID"])
+
+        carrier_label = add_labels.carrier_pairs.get(carrier_id)
+        origin_label = add_labels.airport_pairs.get(origin_airport_id)
+        dest_label = add_labels.airport_pairs.get(dest_airport_id)
 
         cancelled_value = (row["Cancelled"] == 1)
         diverted_value = (row["Diverted"] == 1)
         arrival_delay = row["ArrDelay"]
 
+        flight_date = row["FlightDate"]
+        if isinstance(flight_date, str):
+            flight_date = datetime.strptime(flight_date, "%Y-%m-%d").date()
+
         silver_row = {
-            "flight_date": row["FlightDate"],
-            "carrier_id": row["DOT_ID_Reporting_Airline"],
-            "origin_airport_id": row["OriginAirportID"],
-            "dest_airport_id": row["DestAirportID"],
+            "flight_date": flight_date,
+            "carrier_id": carrier_id,
+            "origin_airport_id": origin_airport_id,
+            "dest_airport_id": dest_airport_id,
             "flight_number": row["Flight_Number_Reporting_Airline"],
             "cancelled": cancelled_value,
             "diverted": diverted_value,
@@ -238,7 +255,7 @@ def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> St
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         silver_path = output_dir / SILVER_FILENAME
-        rejected_path = output_dir / "rejected.jsonl"
+        rejected_path = output_dir / f"rejected.jsonl"
 
         # Silver schema goes here
         silver_schema = pa.schema([
@@ -273,7 +290,7 @@ def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> St
             for batch in bronze_file.iter_batches(batch_size=context.config.runtime.chunk_rows):
                 df = pa.Table.from_batches([batch])
                 good_table, bad_table = validate_table(df)
-                if bad_table:
+                if len(bad_table) != 0:
                     for row in bad_table:
                         reasons = find_reason(row)
                         entry = {
@@ -285,9 +302,9 @@ def write_silver(context: RunContext, output_dir: Path, bronze_path: Path) -> St
                             "reason": reasons
                         }
                         f.write(json.dumps(entry, default=str) + "\n")
+                        result.counts["rejected_silver_records"] += 1
                         for reason in reasons:
                             result.reject_reasons[reason] = result.reject_reasons.get(reason, 0) + 1
-                        result.counts["rejected_silver_records"] += 1
                 good_table = add_labels(good_table, silver_schema)
                 silver_writer.write(good_table)
                 result.counts["silver_records"] += good_table.num_rows

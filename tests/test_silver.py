@@ -1,4 +1,5 @@
 import pytest
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from pathlib import Path
@@ -21,6 +22,22 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/flights_tiny.csv"
 SCHEMA = ROOT / "config/schemas/flights_v1.yml"
 
+silver_schema = pa.schema([
+    pa.field("flight_date", pa.date32()),
+    pa.field("carrier_id", pa.int64()),
+    pa.field("origin_airport_id", pa.int64()),
+    pa.field("dest_airport_id", pa.int64()),
+    pa.field("flight_number", pa.string()),
+    pa.field("cancelled", pa.bool_()),
+    pa.field("diverted", pa.bool_()),
+    pa.field("arr_delay_minutes", pa.float64()),
+    pa.field("batch_id", pa.string()),
+    pa.field("run_id", pa.string()),
+    pa.field("record_id", pa.string()),
+    pa.field("arrival_eligible", pa.bool_()),
+    pa.field("carrier_name", pa.string()),
+    pa.field("origin_airport_name", pa.string()),
+    pa.field("dest_airport_name", pa.string())])
 
 # Taken from test_ingest.py
 def context(tmp_path: Path, filePath: Path):
@@ -46,11 +63,30 @@ def bronze_file(tmp_path_factory):
     output = shareTMP / "output"
 
     testContext = context(shareTMP, FIXTURE)
-    write_bronze(testContext, FIXTURE, load_schema(SCHEMA), output)
+    result = write_bronze(testContext, FIXTURE, load_schema(SCHEMA), output)
+    print(result.counts["bronze_records"])
 
     return output / "part-00001.parquet"
 
-def test_reading(tmp_path, bronze_file):
+
+@pytest.fixture
+def construct_table():
+    FlightDate = pa.array(["2024-01-03", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-09"])
+    DOT_ID_Reporting_Airline = pa.array([19790, 19790, 19790, 19030, 19030])
+    Flight_Number_Reporting_Airline = pa.array(["1234", "1235", "1236", "88", "502"])
+    OriginAirportID = pa.array([10397, 10397, 10397, 11298, 13930])
+    DestAirportID = pa.array([12892, 12892, 12892, 13930, 10397])
+    Cancelled = pa.array([0.00, 0.00, 0.00, 0.00, 0.00])
+    Diverted = pa.array([0.00, 0.00, 0.00, 0.00, 0.00])
+    ArrDelay = pa.array([-12.00, 14.00, 15.00, 95.00, None])
+    batch_id = pa.array(["b1", "b2", "b3", "b4", "b5"])
+    run_id = pa.array(["r1", "r2", "r3", "r4", "r5"])
+    record_id = pa.array(["x1", "x2", "x3", "x4", "x5"])
+    names = ["FlightDate", "DOT_ID_Reporting_Airline", "Flight_Number_Reporting_Airline", "OriginAirportID", "DestAirportID", "Cancelled", "Diverted", "ArrDelay", "batch_id", "run_id", "record_id"]
+
+    return pa.Table.from_arrays([FlightDate,DOT_ID_Reporting_Airline,Flight_Number_Reporting_Airline,OriginAirportID,DestAirportID,Cancelled,Diverted,ArrDelay,batch_id,run_id,record_id], names = names)
+
+def test_reading_and_writing(tmp_path, bronze_file):
     output = tmp_path / "output-silver"
     testContext = context(tmp_path, bronze_file)
 
@@ -59,8 +95,12 @@ def test_reading(tmp_path, bronze_file):
     assert result.counts["silver_records"] == 5
     assert result.counts["rejected_silver_records"] == 5
 
-# def test_validation():
-#     assert
+def test_validation(construct_table):
+    good, bad = validate_table(construct_table)
+    assert len(bad) == 1
+    assert bad[0]["DestAirportID"] == 10397
+    assert good.num_rows == 4
+    assert good.column("OriginAirportID").to_pylist() == [10397, 10397, 10397, 11298]
 
 
 sample_rejected_row = {
@@ -74,6 +114,7 @@ sample_rejected_row = {
     "run_id": "",
     "record_id": ""
     }
+
 def test_find_reason():
     reasons = find_reason(sample_rejected_row)
     assert len(reasons) == 4
@@ -81,8 +122,16 @@ def test_find_reason():
     assert reasons[2] == "Invalid ID in field DOT_ID_Reporting_Airline; expected a positive integer"
     assert reasons[3] == "Invalid boolean value in field Cancelled; expected 0 or 1"
 
-# def test_added_labels():
-#     assert
+def test_added_labels(construct_table):
+    good, bad = validate_table(construct_table)
+    goodLabels = add_labels(good, silver_schema)
+    assert goodLabels.column("carrier_name").to_pylist() == ["Delta Air Lines Inc.: DL", "Delta Air Lines Inc.: DL", "Delta Air Lines Inc.: DL", None]
+    assert goodLabels.column("origin_airport_name").to_pylist() == ["Atlanta, GA: Hartsfield-Jackson Atlanta International", "Atlanta, GA: Hartsfield-Jackson Atlanta International", "Atlanta, GA: Hartsfield-Jackson Atlanta International", "Dallas/Fort Worth, TX: Dallas/Fort Worth International"]
 
-# def test_silver():
-#     assert
+def test_writing(tmp_path, bronze_file):
+    results = write_silver(context(tmp_path, bronze_file), tmp_path / "output-silver", bronze_file)
+    
+    assert results.counts["silver_records"] == 7
+    assert results.counts["rejected_silver_records"] == 3
+    assert pq.read_metadata(tmp_path / "output-silver" / "part-00002.parquet").num_rows == 7
+    assert pq.read_metadata(tmp_path / "output-silver" / "part-00002.parquet").num_columns == 15

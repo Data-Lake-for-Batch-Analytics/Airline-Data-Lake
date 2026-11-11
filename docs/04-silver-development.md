@@ -63,3 +63,4 @@ For adding labels, `label_refs.md` has two links on two separate lines. Both lin
 # Unit Testing
 In addition to this file and the silver code, there is a pytest file located at `tests/test_silver.py`. Within this file, there is one test for each method where multiple assertions happen.
 To make this happen, the context method from `test_ingest.py` was moved to the testing file.
+The testing is done over a bronze parquet version of `flights_tiny.csv`, which only includes 10 rows. This file is used to test all of the methods except `find_reasons()`, which is given a sample rejected row due to the method taking in a single dictionary and searching through that rather than taking a table.
