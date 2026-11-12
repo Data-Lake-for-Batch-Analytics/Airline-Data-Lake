@@ -5,11 +5,11 @@
     python -m airline_lake status --run RUN_ID
     python -m airline_lake query  --template route_summary --from 2024-01 --to 2024-12
 
-STATUS: `doctor` works. The other three are wired up but only print a
-"not built yet" message.
+STATUS: ingest runs the stages through Gold and ls lists Garage objects.
+Catalog publication and the doctor/status/query commands are not implemented.
 
 Exit codes the finished tool must return:
-    0 = succeeded or skipped (already loaded)
+    0 = processing and uploads completed (not catalog publication)
     1 = processing or storage failure
     2 = invalid input or period conflict
 """
@@ -51,6 +51,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "ingest":
+        import json
+        import sys
+        from pathlib import Path
+
+        from airline_lake.config import load_config
+        from airline_lake.errors import LakeError
+        from airline_lake.pipeline import run_batch
+
+        try:
+            result = run_batch(load_config(args.config), Path(args.file), args.period)
+        except LakeError as exc:
+            print(f"{exc.code}: {exc}", file=sys.stderr)
+            return exc.exit_code
+        print(json.dumps(result, indent=2))
+        return 0
     # TODO: Implement the doctor command, although this might not be possible until we are more familiar with the pipeline.
     #if args.command == "doctor":
         #from airline_lake.doctor import run_doctor
