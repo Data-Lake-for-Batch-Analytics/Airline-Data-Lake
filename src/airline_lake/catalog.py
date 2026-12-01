@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from airline_lake.context import OutputFile
-from airline_lake.errors import LakeError, PeriodConflictError
+from airline_lake.errors import InputError, LakeError, PeriodConflictError
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS batch (
@@ -135,7 +135,8 @@ class Catalog:
 
         if existing is not None:
             if existing["period"] != period:
-                raise LakeError(
+                # InputError (exit code 2): the operator supplied the wrong period.
+                raise InputError(
                     f"This file was already registered for {existing['period']}, not {period}"
                 )
             #Same file for the same month: this is a retry, so keep the row we have and continue.
@@ -150,6 +151,13 @@ class Catalog:
             (batch_id, source_id, file_sha256, period, raw_uri, original_name, size_bytes),
         )
         self._db.commit()
+
+    def get_publication(self, source_id: str, period: str) -> dict | None:
+        """The publication row for this month ({run_id, committed_utc}), or None."""
+        row = self._db.execute(
+            "SELECT run_id, committed_utc FROM publication WHERE source_id = ? AND period = ?",
+            (source_id, period),).fetchone()
+        return None if row is None else dict(row)
 
     def find_published_batch(self, source_id: str, period: str) -> str | None:
         """batch_id currently published for this month, or None."""
@@ -188,12 +196,24 @@ class Catalog:
         )
         self._db.commit()
 
-    def set_stage(self, run_id: str, stage: str) -> None:
-        """Note which stage the run reached, so `status` can show where a
-        failed run stopped. 'publish' also moves the run to VERIFYING."""
+    def link_batch(self, run_id: str, batch_id: str) -> None:
+        """Attach a run to its input file once the file has been hashed.
+        A run starts without a batch so that an unreadable
+        file still leaves a FAILED run behind. register_batch() must come first."""
         self._require_unfinished_run(run_id)
 
-        if stage == "publish":
+        self._db.execute(
+            "UPDATE run SET batch_id = ? WHERE run_id = ?",
+            (batch_id, run_id),
+        )
+        self._db.commit()
+
+    def set_stage(self, run_id: str, stage: str) -> None:
+        """Note which stage the run reached, so `status` can show where a
+        failed run stopped. 'verify' and 'publish' also move the run to VERIFYING."""
+        self._require_unfinished_run(run_id)
+
+        if stage in ("verify", "publish"):
             status = "VERIFYING"
         else:
             status = "RUNNING"
