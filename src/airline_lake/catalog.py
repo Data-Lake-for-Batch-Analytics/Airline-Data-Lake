@@ -128,18 +128,34 @@ class Catalog:
         size_bytes: int | None = None,
     ) -> None:
         """Remember an input file. Seeing the same file again (a retry) is
-        fine; the original row is kept. The same file claimed for a
-        different month is refused."""
+        fine; the original row is kept.
+
+        The same file under a different month is refused once that file has
+        been published. If it has never been published, every earlier attempt
+        failed, so the operator is correcting a mistyped month: move the batch
+        to the new month and carry on."""
         existing = self._db.execute(
             "SELECT period FROM batch WHERE batch_id = ?",(batch_id,),).fetchone()
 
         if existing is not None:
-            if existing["period"] != period:
+            if existing["period"] == period:
+                #Same file for the same month is a retry, so keep the row and continue.
+                return
+
+            if self._batch_is_published(batch_id):
                 # InputError (exit code 2): the operator supplied the wrong period.
                 raise InputError(
-                    f"This file was already registered for {existing['period']}, not {period}"
+                    f"This file was already registered for {existing['period']}, not {period}, "
+                    f"and it is published there"
                 )
-            #Same file for the same month: this is a retry, so keep the row we have and continue.
+
+            # Nothing was ever published from this file, so the earlier month
+            # was a mistake. Fix the month and the raw location.
+            self._db.execute(
+                "UPDATE batch SET period = ?, raw_uri = ? WHERE batch_id = ?",
+                (period, raw_uri, batch_id),
+            )
+            self._db.commit()
             return
 
         self._db.execute(
@@ -151,6 +167,19 @@ class Catalog:
             (batch_id, source_id, file_sha256, period, raw_uri, original_name, size_bytes),
         )
         self._db.commit()
+
+    def _batch_is_published(self, batch_id: str) -> bool:
+        """True if any month's publication points at a run of this batch."""
+        row = self._db.execute(
+            """
+            SELECT 1
+            FROM publication
+            JOIN run ON run.run_id = publication.run_id
+            WHERE run.batch_id = ?
+            LIMIT 1
+            """,
+            (batch_id,),).fetchone()
+        return row is not None
 
     def get_publication(self, source_id: str, period: str) -> dict | None:
         """The publication row for this month ({run_id, committed_utc}), or None."""
