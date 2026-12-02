@@ -268,6 +268,10 @@ def _run_locked(
     except LakeError as exc:
         # 6. Recover
         catalog.fail_run(run_id, exc.code, counts or None)
+        # Tack the run ID onto the message so the user can inspect the failed run.
+        exc.args = (
+            f"{exc} (run {run_id}; inspect with: python -m airline_lake status --run {run_id})",
+        ) + exc.args[1:]
         raise
     except Exception as exc:
         catalog.fail_run(run_id, "UNEXPECTED", counts or None)
