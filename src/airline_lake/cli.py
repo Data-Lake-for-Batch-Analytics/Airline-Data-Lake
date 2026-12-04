@@ -37,8 +37,17 @@ def build_parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="show what happened in a run")
     status.add_argument("--run", required=True, help="run ID printed by `ingest`")
 
-    query = sub.add_parser("query", help="run a saved analysis query")
-    query.add_argument("--template", required=True, help="name of a query in sql/")
+    query = sub.add_parser(
+    "query", help="view or export published monthly Gold results"
+    )
+    query.add_argument(
+        "--template",
+        required=True,
+        help=(
+            "carrier_summary, origin_airport_summary, "
+            "destination_airport_summary, or route_summary"
+        ),
+    )
     query.add_argument("--from", dest="period_from", required=True, help="first month, YYYY-MM")
     query.add_argument("--to", dest="period_to", required=True, help="last month, YYYY-MM")
     query.add_argument("--out", help="write results to this CSV instead of the screen")
@@ -81,6 +90,32 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(run, indent=2))
         return 0
 
+    if args.command == "query":
+        import sys
+
+        from airline_lake.config import load_config
+        from airline_lake.errors import LakeError
+        from airline_lake.query import run_query
+
+        try:
+            result = run_query(
+                load_config(args.config), args.template,
+                args.period_from, args.period_to, args.out,
+            )
+        except LakeError as exc:
+            print(f"{exc.code}: {exc}", file=sys.stderr)
+            return exc.exit_code
+
+        if args.out:
+            print(f"Exported {result['row_count']} rows to {args.out}")
+        else:
+            print(
+                f"{result['row_count']} rows available; "
+                "preview shows up to 20."
+            )
+        return 0
+
+    
     if args.command == "ls":
         from airline_lake.storage import ObjectStore
         from airline_lake.config import load_config
