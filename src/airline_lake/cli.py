@@ -5,11 +5,8 @@
     python -m airline_lake status --run RUN_ID
     python -m airline_lake query  --template route_summary --from 2024-01 --to 2024-12
 
-STATUS: ingest runs the stages through Gold and ls lists Garage objects.
-Catalog publication and the doctor/status/query commands are not implemented.
-
-Exit codes the finished tool must return:
-    0 = processing and uploads completed (not catalog publication)
+Exit codes:
+    0 = SUCCEEDED or SKIPPED
     1 = processing or storage failure
     2 = invalid input or period conflict
 """
@@ -67,10 +64,23 @@ def main(argv: list[str] | None = None) -> int:
             return exc.exit_code
         print(json.dumps(result, indent=2))
         return 0
-    # TODO: Implement the doctor command, although this might not be possible until we are more familiar with the pipeline.
-    #if args.command == "doctor":
-        #from airline_lake.doctor import run_doctor
-        #return run_doctor(args.config)
+    
+    if args.command == "status":
+        import json
+        import sys
+
+        from airline_lake.config import load_config
+        from airline_lake.errors import LakeError
+        from airline_lake.pipeline import run_status
+
+        try:
+            run = run_status(load_config(args.config), args.run)
+        except LakeError as exc:
+            print(f"{exc.code}: {exc}", file=sys.stderr)
+            return exc.exit_code
+        print(json.dumps(run, indent=2))
+        return 0
+
     if args.command == "ls":
         from airline_lake.storage import ObjectStore
         from airline_lake.config import load_config
@@ -79,7 +89,5 @@ def main(argv: list[str] | None = None) -> int:
         for obj in store.list_objects(args.prefix):
             print(f"{obj.size_bytes:>12,}  {obj.key}")
         return 0
-
-    # TODO: replace each of these with a call into pipeline.py / query.py.
-    print(f"`{args.command}` not built yet.")
+    
     return 0

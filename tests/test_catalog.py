@@ -4,8 +4,8 @@ import pytest
  
 from airline_lake.catalog import Catalog
 from airline_lake.context import OutputFile
-from airline_lake.errors import LakeError, PeriodConflictError
- 
+from airline_lake.errors import InputError, LakeError, PeriodConflictError
+
 SOURCE = "bts"
  
  
@@ -71,10 +71,36 @@ def test_registering_a_retry_keeps_one_batch_row(catalog):
     assert catalog._db.execute("SELECT COUNT(*) FROM batch").fetchone()[0] == 1
  
  
-def test_same_file_for_a_different_month_is_refused(catalog):
-    catalog.register_batch("b1", SOURCE, "sha", "2024-01")
-    with pytest.raises(LakeError):
-        catalog.register_batch("b1", SOURCE, "sha", "2024-02")
+def test_unpublished_batch_can_correct_its_month(catalog):
+    """A failed, unpublished input can be retried under the correct month."""
+    catalog.register_batch("b1", SOURCE, "sha", "2024-02", raw_uri="raw/feb.csv")
+    catalog.start_run("failed-run", "b1")
+    catalog.fail_run("failed-run", "INPUT")
+
+    catalog.register_batch("b1", SOURCE, "sha", "2024-01", raw_uri="raw/jan.csv")
+
+    # Correction updates the existing batch, including its Raw location.
+    rows = catalog._db.execute("SELECT period, raw_uri FROM batch").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["period"] == "2024-01"
+    assert rows[0]["raw_uri"] == "raw/jan.csv"
+    assert catalog.get_run("failed-run")["status"] == "FAILED"
+
+
+def test_published_batch_cannot_change_its_month(catalog):
+    """Correcting an unpublished input must not allow moving a publication."""
+    catalog.register_batch("b1", SOURCE, "sha", "2024-01", raw_uri="raw/jan.csv")
+    catalog.start_run("run1", "b1")
+    catalog.publish_run("run1", [gold_file("run1")], "2024-01")
+
+    with pytest.raises(InputError):
+        catalog.register_batch("b1", SOURCE, "sha", "2024-02", raw_uri="raw/feb.csv")
+
+    row = catalog._db.execute("SELECT period, raw_uri FROM batch").fetchone()
+    assert row["period"] == "2024-01"
+    assert row["raw_uri"] == "raw/jan.csv"
+    assert catalog.get_publication(SOURCE, "2024-01")["run_id"] == "run1"
+    assert catalog.get_publication(SOURCE, "2024-02") is None
  
  
 def test_publish_makes_the_month_official(catalog):

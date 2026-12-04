@@ -52,3 +52,9 @@ class ReconciliationError(LakeError):
     """The row counts do not add up"""
 
     code = "RECONCILIATION"
+
+
+class BatchLockedError(LakeError):
+    """Another batch holds the pipeline lock. Only one batch instance can run at a time."""
+
+    code = "LOCKED"

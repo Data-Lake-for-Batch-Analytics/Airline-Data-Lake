@@ -154,15 +154,23 @@ mkdir -p var
 cp config/project.yml var/demo.yml
 ```
 
-In var/demo.yml, change only source.reference_dir to tests/fixtures/references.
+In `var/demo.yml`, change these existing settings, leaving the
+other values unchanged:
+
+- `source.reference_dir`: `tests/fixtures/references`
+- `catalog.path`: `var/demo-catalog.sqlite`
+- `catalog.lock_path`: `var/demo-pipeline.lock`
+
 Then run:
 
 ```bash
 python -m airline_lake --config var/demo.yml ingest --file tests/fixtures/flights_tiny.csv --period 2024-01
 ```
 
-This command uses real Garage uploads, including the fictional reference snapshots.
-It does not publish them. Keep the demo configuration separate from real data runs.
+This command uploads the fixture outputs to Garage and publishes
+them in the separate demonstration catalog. Use this configuration
+for the fixture so it does not occupy a real monthly publication
+in the normal catalog.
 
 Expected counts: 11 source records, 10 Bronze records, 1 Bronze rejection,
 8 Silver records, and 2 Silver rejections. Each Gold dataset has 3 rows.
