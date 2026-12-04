@@ -105,10 +105,14 @@ then call Catalog.publish_run once with the complete manifest. Gold does not
 publish by itself. Retrying requires a fresh run ID and new output directories;
 Gold refuses to overwrite an existing local output directory.
 
-The ingest CLI now calls pipeline.run_batch, which connects ingest(),
-read_bronze(), and aggregate(). It returns OUTPUTS_READY after processing and
-uploads finish. Catalog publication, batch locking, duplicate-batch skipping,
-report generation, and the status/query commands remain integration work.
+The ingest CLI calls `pipeline.run_batch`, which connects `ingest()`,
+`read_bronze()`, and `aggregate()`. The pipeline handles batch locking,
+duplicate-input checks, output verification, manifest generation, and
+catalog publication. A completed publication returns `SUCCEEDED`.
+
+The `status` command reads the recorded processing status. The `query`
+command retrieves published Gold results for display or CSV export.
+See [Query development](06-query-development.md) for query options and usage.
 
 ## Running from the CLI
 
@@ -128,18 +132,22 @@ read_bronze(), and aggregate() functions in order. Ingestion preserves Raw;
 Bronze, Silver, and Gold build local files and upload through the storage adapter.
 Their checks and calculations stay in the existing stage modules.
 
-A successful command prints OUTPUTS_READY, the run/batch IDs, counts, warnings,
-and each Gold file's local path, Garage object key, and row count. The local
-files remain under var/tmp/<run_id>/gold. Inspect the listed Parquet files to
-see the actual summaries.
+A successful command prints `SUCCEEDED`, the run and batch IDs, processing
+counts, rejection reasons, warnings, the report location, and an `outputs`
+mapping containing the stored object keys. Local Gold files remain under
+`var/tmp/<run_id>/gold`.
 
-OUTPUTS_READY means processing and uploads completed. published=false means
-this prototype command does not update the catalog. Locking, duplicate-batch
-skipping, report generation, and publication remain separate work. Run one
-batch at a time. Each invocation uses a new run ID, including repeated input.
-Failures stop the command with a nonzero exit and can leave diagnostic files
-or uploaded objects from earlier stages. Keep the source CSV unchanged during
-processing. The current stages support the version-1 flight contract.
+Repeating an identical published input returns `SKIPPED` without rerunning
+the processing stages. The response includes `published_run_id`, which
+identifies the run that produced the published outputs. Different input
+content for an already published month produces a conflict.
+
+The batch lock prevents concurrent processing when commands use the same
+lock path. Failures stop the command with a nonzero exit code and can
+leave diagnostic files or uploaded objects from earlier stages. Those
+files do not become an official publication unless processing and
+publication succeed. The current stages support the version-1 flight
+contract.
 
 The code version comes from Git and marks tracked edits as dirty. ZIP checkouts
 without Git report unversioned. Commit the code used for a recorded demo so its
@@ -178,7 +186,11 @@ Overall metrics are 12.5% cancellations, 60% on-time eligible arrivals, and
 22.4 minutes mean signed arrival delay. These are fixture results, not a real
 monthly BTS performance report.
 
-To inspect the carrier output, substitute the returned run ID in this command:
+To inspect the local carrier output, replace `RUN_ID` below with the
+successful run's `run_id`. If ingestion returned `SKIPPED`, use
+`published_run_id` instead. This command requires that run's local
+Parquet file to still exist. The `query` command can retrieve the
+published results from Garage if the local copy is unavailable.
 
 ```bash
 python -c "import duckdb, sys; duckdb.read_parquet(sys.argv[1], hive_partitioning=False).project('carrier_id, flight_count, cancellation_pct, ontime_arrival_pct, mean_arrival_delay_minutes').show()" var/tmp/RUN_ID/gold/monthly_carrier.parquet
@@ -190,10 +202,15 @@ python -c "import duckdb, sys; duckdb.read_parquet(sys.argv[1], hive_partitionin
 python -m pytest tests/test_pipeline.py -q
 ```
 
-Five cases check CLI-to-Gold outputs, invalid periods, a month mismatch, and
-Gold failure propagation. They use the real processing functions and replace
-only Garage storage. The CLI command above must also be run against the team's
-Garage environment before claiming that the complete storage path was verified.
+Seven cases check CLI-to-Gold processing and publication, invalid periods,
+a month mismatch, retrying after correcting the month, duplicate-input
+skipping, and Gold failure handling. They also check the uploaded manifest
+and the status command.
+
+These tests use real processing functions and SQLite, with temporary
+catalog, lock, and working-file paths. Garage storage is replaced with
+an in-memory substitute. The CLI walkthrough provides a separate check
+against the real Garage service.
 
 ## Tests
 
